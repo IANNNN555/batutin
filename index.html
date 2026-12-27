@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Water the pink flower</title>
+<style>
+:root{--pink:#ff5f9e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;overflow:hidden;font-family:ui-monospace,Menlo,Consolas,monospace;background:#5b4a85 linear-gradient(#352a5c 0%,#5b4a85 45%,#8a6f9c 80%,#b890ac 100%) fixed}
+canvas{display:block;width:100%;height:100%;touch-action:manipulation}
+#pop{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:4;font-size:13px;color:#fff;background:rgba(255,95,158,.95);border-radius:16px;padding:8px 16px;pointer-events:none;opacity:0;transition:opacity .5s;width:max-content;max-width:88vw;text-align:center}
+#pop.on{opacity:1}
+#meter{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:4;font-size:15px;letter-spacing:2px;color:#fff;background:rgba(0,0,0,.28);border-radius:14px;padding:5px 12px;pointer-events:none}
+#again{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:12px;z-index:5;display:none;font-size:13px;font-family:inherit;color:#fff;background:var(--pink);border:0;border-radius:16px;padding:8px 16px;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="pop">tap to water the flower 💧</div>
+<div id="meter"></div>
+<button id="again" type="button">↻ start over</button>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),CW=8,CH=13;
+const rnd=(a,b)=>a+Math.random()*(b-a),cl=x=>Math.max(0,Math.min(1,x)),pick=a=>a[Math.floor(Math.random()*a.length)];
+const eo=x=>1-Math.pow(1-x,3);
+const eel=x=>x<=0?0:x>=1?1:Math.pow(2,-9*x)*Math.sin((x*10-.75)*(2*Math.PI)/3)+1;
+let W,H,dpr,cols,rows,ch,co;
+const RV={on:false,x:0,y:0,R:0,op:1};let BGA=1;
+function fadeCol(col,a){let r,g,b;if(col[0]==='#'){r=parseInt(col.slice(1,3),16);g=parseInt(col.slice(3,5),16);b=parseInt(col.slice(5,7),16)}else{const m=col.match(/\d+/g);r=+m[0];g=+m[1];b=+m[2]}return`rgba(${r},${g},${b},${a})`}
+function put(x,y,c,col){
+  if(RV.on&&Math.hypot(x-RV.x,y-RV.y)<RV.R*(1-RV.op)*.95)return;
+  const gx=Math.floor(x/CW),gy=Math.floor(y/CH);
+  if(gx<0||gy<0||gx>=cols||gy>=rows)return;
+  ch[gy*cols+gx]=c;co[gy*cols+gx]=BGA<1?fadeCol(col,BGA):col;
+}
+function stem(f,t,gs){
+  const P=f.o,sw=Math.sin(t*.9+f.seed);
+  const bx=(P.x+f.x)/2+sw*10,by=(P.y+f.y)/2;
+  const len=Math.hypot(f.x-P.x,f.y-P.y),steps=Math.floor(len/5),end=Math.floor(steps*gs);
+  for(let s=0;s<=end;s++){
+    const u=s/steps,v=1-u;
+    const x=v*v*P.x+2*v*u*bx+u*u*f.x,y=v*v*P.y+2*v*u*by+u*u*f.y;
+    const dx=2*v*(bx-P.x)+2*u*(f.x-bx),dy=2*v*(by-P.y)+2*u*(f.y-by),ax=Math.abs(dx),ay=Math.abs(dy);
+    const col=`rgb(${70+Math.floor(70*u)},${140+Math.floor(90*u)},${110+Math.floor(30*u)})`;
+    put(x,y,ay>2.2*ax?'|':ax>2.2*ay?'-':(dx*dy<0?'/':'\\'),col);
+    if(s%11===5&&u>.15&&u<.85){const side=(s%22===5)?1:-1;put(x+side*CW,y,side>0?'>':'<','#7fe0a0')}
+  }
+}
+
+const hex=c=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)];
+const mixC=(a,b,t)=>{t=cl(t);return`rgb(${Math.round(a[0]+(b[0]-a[0])*t)},${Math.round(a[1]+(b[1]-a[1])*t)},${Math.round(a[2]+(b[2]-a[2])*t)})`};
+const rc=v=>v<.26?'@':v<.42?'#':v<.58?'0':v<.76?'O':'o';
+function colv(f,v){return v<.5?mixC(f.cd,f.c0,v*2):mixC(f.c0,f.c1,(v-.5)*2)}
+function drawFlower(f,t,cx,cy,sc){
+  const R=f.R*sc;if(R<3)return;
+  if(!f.c0){f.c0=hex(f.pal[0]);f.c1=hex(f.pal[1]);const lum=.3*f.c0[0]+.59*f.c0[1]+.11*f.c0[2];
+    if(lum<95){const k=.45;f.c0=f.c0.map((v,i)=>v+(f.c1[i]-v)*k);f.cd=f.c0.map(v=>v*.62)}else f.cd=[f.c0[0]*.5,f.c0[1]*.5,f.c0[2]*.55]}
+  const ty=f.type,K=1.4,x0=Math.floor((cx-R*K)/CW),x1=Math.ceil((cx+R*K)/CW),y0=Math.floor((cy-R*K)/CH),y1=Math.ceil((cy+R*K)/CH);
+  for(let gy=y0;gy<=y1;gy++)for(let gx=x0;gx<=x1;gx++){
+    const px=(gx+.5)*CW,py=(gy+.5)*CH,dx=px-cx,dy=py-cy,r=Math.hypot(dx,dy),a=Math.atan2(dy,dx)+f.rot;
+    let c,col,v;
+    if(f.halo&&r>R*1.02&&r<R*1.16&&ty!=='tulip'&&ty!=='lily'&&ty!=='daisy'&&ty!=='cosmos'&&ty!=='sun'){put(px,py,' ','#000');continue}
+    if(ty==='rose'){
+      const lim=R*(1+.04*Math.sin(a*5+f.seed));if(r>lim)continue;const tt=r/lim,s=((tt*3.3-(a/6.283)*1.5+f.seed*.1)%1+1)%1;
+      v=.16+.62*s+.18*tt;if(s<.1)v=.1;if(tt<.14)v=.05;if(tt>.93)v=Math.min(v,.3);c=rc(v);col=colv(f,v)
+    }else if(ty==='round'){
+      const lb=7+f.n%3,lim=R*(.88+.12*Math.cos(lb*a));if(r>lim)continue;const tt=r/lim,ring=Math.floor(tt*4);
+      if(tt<.1){c='*';col='#ffd23f'}else{const rs=(tt*4)%1;v=.14+.5*rs+.14*ring+.1*Math.sin(a*(5+ring*2)+f.seed);if(rs<.12)v=.1;if(tt>.94)v=Math.min(v,.3);c=rc(v);col=colv(f,v)}
+    }else if(ty==='daisy'){
+      const pet=Math.abs(Math.cos(13*a/2)),lim=R*(.52+.48*Math.pow(pet,.6));if(r>lim)continue;const tt=r/lim;
+      if(r<R*.3){const o=(gx+gy)%2;c=o?'@':'o';col=o?'#d99a00':'#ffd23f'}else{v=.68+.25*tt-.15*(1-pet);if(pet<.12)v-=.12;c=rc(v);col=colv(f,v)}
+    }else if(ty==='poppy'){
+      const lim=R*(.7+.3*Math.pow(Math.abs(Math.cos(2*a)),.5))*(1+.04*Math.sin(a*9));if(r>lim)continue;const tt=r/lim;
+      if(tt<.17){c='@';col='#2e2538'}else if(tt<.27){c='*';col='#ffd23f'}else{v=.35+.45*tt+.12*Math.sin(a*8);c=rc(v);col=colv(f,v)}
+    }else if(ty==='lily'){
+      const pet=Math.abs(Math.cos(3*a)),lim=R*(.25+.75*Math.pow(pet,2.2));if(r>lim)continue;const tt=r/lim;
+      if(tt<.15){c='*';col='#ffb03a'}else if(Math.abs(Math.sin(3*a))<.1&&tt>.15){c=':';col=mixC(f.cd,f.c0,.6)}else{v=.35+.5*tt;c=rc(v);col=colv(f,v)}
+    }else if(ty==='sun'){
+      const lim=R*(.62+.38*Math.pow(Math.abs(Math.cos(7*a)),.6));if(r>lim)continue;const tt=r/lim;
+      if(r<R*.42){c=(gx*3+gy*7)%4===0?'o':'#';col=(gx+gy)%2?'#8a5524':'#5e3a16'}else{c=tt>.9?':':(tt<.7?'0':'c');col=colv(f,.55+.4*tt)}
+    }else if(ty==='cosmos'){
+      const k=Math.abs(Math.cos(4*a)),lim=R*(.5+.5*Math.pow(k,.45))*(k<.15?.9:1);if(r>lim)continue;const tt=r/lim;
+      if(tt<.14){c='@';col='#ffd23f'}else{v=.35+.5*tt;if(k>.97)v-=.1;c=rc(v);col=colv(f,v)}
+    }else if(ty==='tulip'){
+      const yn=(R*.9-(py-cy))/(R*1.8);if(yn<0||yn>1)continue;
+      const w=R*.72*Math.sqrt(1-Math.pow(yn,3));if(Math.abs(dx)>w||yn>1-.2*(.5+.5*Math.cos(dx/R*9)))continue;
+      v=.35+.5*(1-Math.abs(dx)/w)+.1*yn;if(Math.abs(Math.abs(dx)-w/3)<CW*.5)v-=.2;if(yn<.05)v=.1;c=rc(v);col=colv(f,v)
+    }else if(ty==='baby'){
+      if(r>R)continue;const h=((Math.imul(gx,73856093)^Math.imul(gy,19349663))>>>0)%9;if(h>2)continue;c=h===0?'*':h===1?'o':'.';col=h===0?'#ffffff':'#ffe3f1'
+    }else if(ty==='spike'){
+      const yn=(py-cy+R)/(2*R);if(yn<0||yn>1)continue;const w=CW*(.7+2.6*yn),sw=Math.sin(yn*3+f.seed)*R*.05;if(Math.abs(dx-sw)>w)continue;
+      c=yn<.1?'.':'o*8O@0'[((gx*7+gy*11)%6+6)%6];col=colv(f,(gx+gy)%2?.45:.8)
+    }else{ // frond: eucalyptus branch
+      const ca=Math.cos(f.dir),sa=Math.sin(f.dir),al=dx*ca+dy*sa,ac=-dx*sa+dy*ca,u=(al+R)/(2*R);if(u<0||u>1)continue;
+      const N=6,kk=Math.min(N-1,Math.floor(u*N)),side=kk%2?1:-1,cu=(-R+2*R*(kk+.5)/N),ra=R/N*1.1,rb=R*.12*(1-u*.4);
+      const dd=Math.pow((al-cu)/ra,2)+Math.pow((ac-side*R*.12)/rb,2);
+      if(dd<1){c=dd<.45?'O':'o';col=mixC([95,184,138],[170,230,190],(1-dd)*.7+u*.2)}
+      else if(Math.abs(ac)<CW*.5){c=':';col='#5fb88a'}else continue;
+    }
+    put(px,py,c,col);
+  }
+}
+
+
+const DARKP=[['#3b0f2b','#a3355f'],['#1f1b4a','#5b52b5'],['#112f3a','#2f8aa0'],['#2a1033','#8a3fa8']],LIGHTP=[['#ffffff','#f1e4f5'],['#fbe4ea','#ffffff'],['#f6efe0','#ffffff'],['#e7e1ff','#ffffff']];
+const BGF=[];
+function initBg(){BGF.length=0;const sx=Math.max(70,W/5),sy=64;
+  for(let r=-1;r<Math.ceil(H/sy)+2;r++)for(let c=-1;c<Math.ceil(W/sx)+2;c++){const dark=(r+c)%2===0;
+    BGF.push({gx:(c+(r%2?.5:0))*sx,gr:r,sy,H:Math.ceil(H/sy)+3,type:dark?pick(['rose','round','poppy']):pick(['daisy','cosmos','lily']),pal:pick(dark?DARKP:LIGHTP),seed:rnd(0,100),rot:0,rot0:rnd(0,6.28),n:Math.floor(rnd(5,9)),R:dark?19:17,dark})}}
+function drawBg(t){const off=(t*5)%64;
+  for(const f of BGF){const y=((f.gr*f.sy-off)%(f.H*f.sy)+f.H*f.sy)%(f.H*f.sy)-f.sy;f.rot=f.rot0+t*.15*(f.dark?-1:1);const dx=Math.abs(f.gx-W/2)/(W/2),m=caught?.12+.88*cl((dx-.3)/.45):1;BGA=(f.dark?.5:.26)*m;if(BGA>.02)drawFlower(f,t,f.gx,y,1)}BGA=1}
+
+const N=10,POT=["[=========]"," \\       / ","  \\_____/  "];
+const lerpA=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+const hexA=c=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)];
+const P0a=hexA('#f6c3d8'),P0b=hexA('#e0307f'),P1a=hexA('#fff0f6'),P1b=hexA('#ff9ec7');
+const FL={type:'round',R:100,seed:4.2,rot:0,rot0:0,n:7,pal:['#e0307f','#ff9ec7'],c0:P0a,c1:P1a,cd:[100,70,85],halo:false};
+let caught=false,drops=[],pts=[],rings=[],bfs=[],leaves=[],wet=0,wetS=0,bloomed=false,bloomT=0,now=0,last=0,t0=null,hinted=false,flash=0,shake=0,pulse=-9;
+const pop=document.getElementById('pop'),meter=document.getElementById('meter'),againB=document.getElementById('again');
+const BF=[')o(','}o{','|o|'];
+function spark(x,y,n,sp,k){for(let i=0;i<n;i++){const a=rnd(0,6.28),s=rnd(.3,1)*(sp||90);pts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-20,l:rnd(.7,1.5),g:80,c:k?k[i%k.length]:'*+.·'[i%4],k:['#ffffff','#ffd0e6','#ffb3d6','#fff6a8'][i%4]})}}
+function geom(){
+  const gy=H-46,potTop=gy-3*CH,Rf=Math.min(W*.3,140);
+  return{gy,potTop,Rf,cx:W/2}
+}
+function resize(){
+  dpr=devicePixelRatio||1;W=innerWidth;H=innerHeight;
+  cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+  cols=Math.ceil(W/CW);rows=Math.ceil(H/CH);initBg();
+}
+addEventListener('resize',resize);
+function setMeter(){meter.textContent='💧'.repeat(Math.min(wet,N))+'○'.repeat(Math.max(0,N-wet))}
+function drawLeaf(x,y,dir,len,wd,col0,col1){
+  const ca=Math.cos(dir),sa=Math.sin(dir),R=len*1.1;
+  for(let gy=Math.floor((y-R)/CH);gy<=Math.ceil((y+R)/CH);gy++)for(let gx=Math.floor((x-R)/CW);gx<=Math.ceil((x+R)/CW);gx++){
+    const px=(gx+.5)*CW,py=(gy+.5)*CH,dx=px-x,dy=py-y,al=dx*ca+dy*sa,ac=-dx*sa+dy*ca,u=al/len;
+    if(u<0||u>1)continue;const w=wd*Math.sin(Math.PI*(.12+.88*u))*(1-u*.2);if(Math.abs(ac)>w)continue;
+    if(Math.abs(ac)<CW*.45){put(px,py,':',mixC(col0,col1,.1))}
+    else{const v=.3+.5*(1-Math.abs(ac)/w)+.15*u;put(px,py,v>.62?'O':v>.45?'0':'#',mixC(col0,col1,v))}}
+}
+function frame(ms){
+  now=ms/1000;if(t0===null){t0=now;setMeter();setTimeout(()=>pop.classList.add('on'),400);setTimeout(()=>{if(!hinted)pop.classList.remove('on')},6000)}
+  const dt=Math.min(.05,now-last);last=now;
+  ch=new Array(cols*rows);co=new Array(cols*rows);
+  const G=geom(),cx=G.cx;
+  drawBg(now);
+  wetS+=(wet-wetS)*Math.min(1,dt*3.2);
+  const wn=cl(wetS/N),e=eo(wn);
+  // ground + pot
+  for(let x2=0;x2<cols;x2++){const x=(x2+.5)*CW;put(x,G.gy+CH*.7,(x2*13)%7<3?'"':',',(x2*7)%5?'#3f8a62':'#5fb88a');put(x,G.gy+CH*1.7,(x2*5)%3?'#':'%','#2a1f45');put(x,G.gy+CH*2.5,'#','#1d1533')}
+  // flower geometry
+  const R=G.Rf*(.26+.74*e)*(1+(bloomed?.14*Math.min(1,eel(cl((now-bloomT)/1.2))):0));
+  const stemLen=Math.min(H*.5,70+(H*.42-70)*e);
+  const fy=G.potTop-stemLen-R*.55,sw=Math.sin(now*1.1)*(3+4*wn),fx=cx+sw;
+  FL.R=R;FL.x=fx;FL.y=fy;FL.o={x:cx,y:G.potTop};
+  const wc=eo(wn);FL.c0=lerpA(P0a,P0b,wc);FL.c1=lerpA(P1a,P1b,wc);FL.cd=FL.c0.map(v=>v*.55);
+  // stem
+  stem(FL,now,1);
+  // leaves
+  const lf=cl(wn*1.8);
+  for(const L of leaves){const grow=cl((lf-L.at)/.35);if(grow<=0)continue;
+    const sy=G.potTop-stemLen*L.pos,len=(46+60*e)*grow*L.k;
+    drawLeaf(cx+Math.sin(now*1.1)*(3+4*wn)*(1-L.pos),sy,L.dir+Math.sin(now*1.4+L.ph)*.06,len,(14+10*e)*grow*L.k,[40,140,90],[130,225,170])}
+  // flower
+  let sc=1;const q=now-pulse;if(q<.9)sc=1+.1*Math.exp(-q*5)*Math.sin(q*16);
+  const op=eo(cl((wn-.12)/.8));
+  const fx2=fx,fy2=fy;
+  if(op<1){RV.on=true;RV.x=fx2;RV.y=fy2;RV.R=R*sc;RV.op=op}
+  FL.rot=FL.rot0+wn*1.5+now*.05*wn;
+  drawFlower(FL,now,fx2,fy2,sc);RV.on=false;
+  if(op<.6){put(fx2,fy2,'O',mixC(FL.cd,FL.c0,.9));put(fx2-CW,fy2,'(',mixC(FL.c0,FL.c1,.3));put(fx2+CW,fy2,')',mixC(FL.c0,FL.c1,.3))}
+  // pot
+  POT.forEach((s,r)=>{for(let k=0;k<s.length;k++){const c2=s[k];if(c2===' ')continue;put(cx+(k-5.5)*CW,G.potTop+r*CH+2,c2,r===0?'#e08a5a':'#c86a40')}});
+  // drops
+  for(const d of drops){d.vy+=700*dt;d.y+=d.vy*dt;
+    if(d.y>=fy-R*.15&&!d.hit){d.hit=true;wet=Math.min(N,wet+1);setMeter();pulse=now;spark(d.x,fy-R*.1,10,100,['.','o','*']);rings.push({x:d.x,y:fy-R*.1,r:4,v:150,l:.5});
+      if(wet>=N&&!bloomed)bigBloom(fx,fy,R)}
+    else if(!d.hit){put(d.x,d.y-CH,'|','rgba(190,230,255,.7)');put(d.x,d.y,'v','#9fd6ff')}}
+  drops=drops.filter(d=>!d.hit);
+  // butterflies
+  for(const b of bfs){const tt=now-b.t0;if(tt<0)continue;
+    const bx=fx+Math.sin(tt*b.s+b.p)*b.rx+(b.fly?0:0),by=fy+Math.sin(tt*b.s*1.3+b.p*2)*b.ry-10,f=BF[Math.floor(now*(9+b.s*4)+b.p*3)%3],e2=Math.min(1,tt/.8);
+    const px=fx+(bx-fx)*e2+(1-e2)*b.sx*0,py=fy+(by-fy)*e2;
+    for(let k=0;k<3;k++)put(px+(k-1)*CW,py,f[k],k===1?'#3a2a3a':b.col);
+    if(Math.random()<dt*3)pts.push({x:px,y:py+8,vx:rnd(-8,8),vy:rnd(6,20),l:.9,g:0,c:'*.'[Math.floor(rnd(0,2))],k:b.col})}
+  // petals after bloom
+  if(bloomed&&Math.random()<dt*5)pts.push({x:fx+rnd(-R,R),y:fy+rnd(-R*.5,R*.5),vx:rnd(-16,16),vy:rnd(16,40),l:7,g:0,c:'*.~'[Math.floor(rnd(0,3))],k:pick(['#ffb3d6','#ffd0e6','#ff8fc0'])});
+  if(wn>.2&&Math.random()<dt*wn*3)pts.push({x:fx+rnd(-R,R),y:fy+rnd(-R,R),vx:0,vy:-14,l:1.2,g:0,c:'+',k:'#ffe0f0'});
+  for(const r of rings){r.r+=r.v*dt;r.l-=dt;const n=Math.floor(r.r/5);for(let i=0;i<n;i++){const a=i/n*6.283;put(r.x+Math.cos(a)*r.r,r.y+Math.sin(a)*r.r*.8,i%2?'*':'o',`rgba(255,200,230,${cl(r.l*1.6)})`)}}
+  rings=rings.filter(r=>r.l>0);
+  for(const p of pts){p.vy+=(p.g||0)*dt;p.x+=p.vx*dt+(p.g===0?Math.sin(now*2+p.y)*.3:0);p.y+=p.vy*dt;p.l-=dt;put(p.x,p.y,p.c,p.k)}
+  pts=pts.filter(p=>p.l>0);
+  flash=Math.max(0,flash-dt*2.4);shake*=Math.pow(.02,dt);
+  if(bloomed&&againB.style.display!=='block'&&now>bloomT+4)againB.style.display='block';
+  ctx.setTransform(dpr,0,0,dpr,(Math.random()-.5)*shake*12*dpr,(Math.random()-.5)*shake*12*dpr);
+  ctx.clearRect(-20,-20,W+40,H+40);
+  if(flash>0){ctx.fillStyle=`rgba(255,255,255,${flash*.6})`;ctx.fillRect(-20,-20,W+40,H+40)}
+  const ga=(.08+.3*e)*(bloomed?1+.15*Math.sin(now*2):1),g=ctx.createRadialGradient(fx,fy,R*.3,fx,fy,R*2.3);g.addColorStop(0,`rgba(255,120,190,${ga})`);g.addColorStop(1,'rgba(255,120,190,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.font='12px ui-monospace,Menlo,Consolas,monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+  for(let i=0;i<ch.length;i++){if(!ch[i])continue;ctx.fillStyle=co[i];ctx.fillText(ch[i],(i%cols+.5)*CW,(Math.floor(i/cols)+.5)*CH)}
+  requestAnimationFrame(frame);
+}
+function addButterflies(n,x,y){const cols_=['#ffb3d6','#ffffff','#fff6a8','#d6c2ff','#ff8fc0','#bfe8ff'];
+  for(let i=0;i<n;i++)bfs.push({t0:now+i*.08,s:rnd(.5,1.1),p:rnd(0,6.28),rx:rnd(1.05,1.7)*Math.min(W*.3,140),ry:rnd(.7,1.2)*Math.min(W*.3,140)*.8,col:pick(cols_),sx:x||0});
+  if(bfs.length>26)bfs.splice(0,bfs.length-26)}
+function bigBloom(fx,fy,R){
+  bloomed=true;bloomT=now;flash=1;shake=1;spark(fx,fy,70,280);spark(fx,fy,30,200,['♥']);
+  for(let i=0;i<3;i++)rings.push({x:fx,y:fy,r:4-i*6,v:320+i*130,l:.95-i*.12});
+  addButterflies(9);pop.textContent='full bloom! 🌸 tap for more butterflies 🦋';pop.classList.add('on');setTimeout(()=>pop.classList.remove('on'),5000);
+}
+cv.addEventListener('pointerdown',e=>{
+  if(!hinted){hinted=true;pop.classList.remove('on')}
+  const G=geom();caught=true;
+  if(!bloomed){if(drops.length<7)drops.push({x:G.cx+rnd(-18,18),y:-10,vy:60,hit:false})}
+  else{addButterflies(3);spark(e.clientX,e.clientY,14,120,['♥','*','+'])}
+});
+againB.addEventListener('click',()=>{caught=false;wet=0;wetS=0;bloomed=false;drops=[];bfs=[];pts=[];rings=[];againB.style.display='none';setMeter();pop.textContent='tap to water the flower 💧';pop.classList.add('on');hinted=false;setTimeout(()=>{if(!hinted)pop.classList.remove('on')},4000)});
+leaves=[{at:.1,pos:.28,dir:-2.5,ph:0,k:1},{at:.2,pos:.4,dir:-.64,ph:2,k:1},{at:.45,pos:.55,dir:-2.7,ph:4,k:.85},{at:.55,pos:.66,dir:-.45,ph:1,k:.85}];
+resize();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
